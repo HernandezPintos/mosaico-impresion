@@ -1,0 +1,24 @@
+name: Verificación
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  comprobar:
+    if: ${{ hashFiles('mosaico_impresion.py') != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Comprobar sintaxis Python
+        run: python -m py_compile mosaico_impresion.py
+
+      - name: Comprobar scripts de instalación
+        run: bash -n instalar.sh desinstalar.sh ejecutar.sh

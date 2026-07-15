@@ -2,8 +2,6 @@
 
 Aplicación de escritorio para Linux Mint que permite colocar una o varias imágenes en una grilla, previsualizar el resultado, exportarlo a PDF e imprimirlo.
 
-![Interfaz principal](docs/capturas/interfaz-principal.png)
-
 ## Funciones
 
 - Repetir una imagen, por ejemplo en una grilla 3 × 3.
@@ -19,25 +17,9 @@ Aplicación de escritorio para Linux Mint que permite colocar una o varias imág
 - Exportar a PDF a 300 DPI.
 - Imprimir mediante el diálogo normal de Linux y CUPS.
 
-## Ejemplos
+## Instalación en Linux Mint
 
-| Una imagen repetida 3 × 3 | Imágenes diferentes |
-|---|---|
-| ![Mosaico repetido](docs/capturas/mosaico-repetido-3x3.png) | ![Mosaico variado](docs/capturas/mosaico-imagenes-diferentes.png) |
-
-## Instalación recomendada en Linux Mint
-
-Descargá `Mosaico_Impresion_1.0.0_all.deb` y ejecutá, desde la carpeta de descarga:
-
-```bash
-sudo apt install ./Mosaico_Impresion_1.0.0_all.deb
-```
-
-Después aparecerá **Mosaico de Impresión** en el menú de aplicaciones.
-
-## Instalación portable
-
-También podés descargar `Mosaico_Impresion_1.0.0_portable.zip`, descomprimirlo y ejecutar:
+Descargá el repositorio o clonalo. Dentro de la carpeta, ejecutá:
 
 ```bash
 chmod +x instalar.sh
@@ -45,6 +27,8 @@ chmod +x instalar.sh
 ```
 
 El instalador puede pedir la contraseña de administrador solamente si necesita instalar `python3-pyqt5`.
+
+Después aparecerá **Mosaico de Impresión** en el menú de aplicaciones.
 
 ## Ejecución sin instalar
 
@@ -72,14 +56,14 @@ chmod +x ejecutar.sh
 - PyQt5.
 - CUPS para impresión.
 
-## Verificación de descargas
+## Estructura
 
-El archivo `SHA256SUMS` contiene la suma SHA-256 del paquete Debian.
+- `mosaico_impresion.py`: aplicación principal.
+- `instalar.sh`: instalación para el usuario actual.
+- `ejecutar.sh`: ejecución portable.
+- `desinstalar.sh`: eliminación de la instalación local.
+- `mosaico-impresion.svg`: icono de la aplicación.
 
-```bash
-sha256sum -c SHA256SUMS
-```
+## Licencia
 
-## Código y licencia
-
-El código principal está en `mosaico_impresion.py`. El proyecto se publica con licencia MIT.
+El proyecto se publica con licencia MIT.
