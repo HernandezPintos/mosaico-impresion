@@ -19,7 +19,7 @@ Aplicación de escritorio para Linux Mint que permite colocar una o varias imág
 
 ## Instalación en Linux Mint
 
-Descargá el repositorio o clonalo. Dentro de la carpeta, ejecutá:
+Descargá el repositorio como ZIP o clonalo. Dentro de la carpeta, ejecutá:
 
 ```bash
 chmod +x instalar.sh
@@ -56,13 +56,16 @@ chmod +x ejecutar.sh
 - PyQt5.
 - CUPS para impresión.
 
-## Estructura
+## Estructura del código
 
-- `mosaico_impresion.py`: aplicación principal.
+- `mosaico_impresion.py`: lanzador de la aplicación.
+- `fuente/parte_*.pyfrag`: código fuente completo, conservado en orden.
 - `instalar.sh`: instalación para el usuario actual.
 - `ejecutar.sh`: ejecución portable.
 - `desinstalar.sh`: eliminación de la instalación local.
 - `mosaico-impresion.svg`: icono de la aplicación.
+
+El lanzador concatena los fragmentos en memoria y ejecuta exactamente el mismo código probado en la versión 1.0.0.
 
 ## Licencia
 

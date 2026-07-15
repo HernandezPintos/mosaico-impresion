@@ -15,8 +15,9 @@ if ! python3 -c 'from PyQt5.QtWidgets import QApplication' >/dev/null 2>&1; then
     sudo apt install -y python3-pyqt5 qt5-image-formats-plugins
 fi
 
-mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
+mkdir -p "$APP_DIR/fuente" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 install -m 755 "$SOURCE_DIR/mosaico_impresion.py" "$APP_DIR/mosaico_impresion.py"
+install -m 644 "$SOURCE_DIR"/fuente/*.pyfrag "$APP_DIR/fuente/"
 install -m 644 "$SOURCE_DIR/mosaico-impresion.svg" "$ICON_DIR/mosaico-impresion.svg"
 
 cat > "$BIN_DIR/mosaico-impresion" <<EOF

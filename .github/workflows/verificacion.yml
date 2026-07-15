@@ -6,7 +6,6 @@ on:
 
 jobs:
   comprobar:
-    if: ${{ hashFiles('mosaico_impresion.py') != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Descargar repositorio
@@ -17,8 +16,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Comprobar sintaxis Python
-        run: python -m py_compile mosaico_impresion.py
+      - name: Reconstruir y comprobar código fuente
+        run: |
+          cat fuente/parte_*.pyfrag > /tmp/mosaico_impresion_completo.py
+          python -m py_compile /tmp/mosaico_impresion_completo.py
+          python -m py_compile mosaico_impresion.py
 
       - name: Comprobar scripts de instalación
         run: bash -n instalar.sh desinstalar.sh ejecutar.sh

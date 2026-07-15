@@ -1,0 +1,172 @@
+        preview_layout.setContentsMargins(8, 0, 0, 0)
+
+        preview_title_layout = QHBoxLayout()
+        preview_title = QLabel("Vista previa")
+        preview_title.setStyleSheet("font-size: 16px; font-weight: 600;")
+        preview_title_layout.addWidget(preview_title)
+        preview_title_layout.addStretch(1)
+
+        self.page_label = QLabel("Página 1 de 1")
+        self.previous_page_button = QPushButton("◀")
+        self.next_page_button = QPushButton("▶")
+        self.previous_page_button.setFixedWidth(42)
+        self.next_page_button.setFixedWidth(42)
+        self.previous_page_button.clicked.connect(lambda: self.change_page(-1))
+        self.next_page_button.clicked.connect(lambda: self.change_page(1))
+
+        preview_title_layout.addWidget(self.previous_page_button)
+        preview_title_layout.addWidget(self.page_label)
+        preview_title_layout.addWidget(self.next_page_button)
+        preview_layout.addLayout(preview_title_layout)
+
+        self.preview = PreviewWidget(self)
+        preview_layout.addWidget(self.preview, 1)
+
+        hint = QLabel(
+            "El orden de la lista se aplica de izquierda a derecha y de arriba hacia abajo. "
+            "También podés arrastrar archivos desde el explorador."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #555; padding: 4px;")
+        preview_layout.addWidget(hint)
+
+        splitter.addWidget(preview_panel)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([455, 725])
+
+        self.setStatusBar(QStatusBar(self))
+
+        controls = [
+            self.page_size_combo,
+            self.orientation_combo,
+            self.custom_width_spin,
+            self.custom_height_spin,
+            self.margin_spin,
+            self.rows_spin,
+            self.columns_spin,
+            self.spacing_spin,
+            self.assignment_combo,
+            self.fit_combo,
+            self.border_check,
+            self.border_width_spin,
+        ]
+
+        for control in controls:
+            signal = getattr(control, "valueChanged", None)
+            if signal is not None:
+                signal.connect(self.schedule_refresh)
+                continue
+            signal = getattr(control, "currentIndexChanged", None)
+            if signal is not None:
+                signal.connect(self.schedule_refresh)
+                continue
+            signal = getattr(control, "toggled", None)
+            if signal is not None:
+                signal.connect(self.schedule_refresh)
+
+        self.page_size_combo.currentIndexChanged.connect(self._update_custom_size_state)
+        self.border_check.toggled.connect(self.border_width_spin.setEnabled)
+
+    def _build_actions(self) -> None:
+        toolbar = QToolBar("Acciones", self)
+        toolbar.setMovable(False)
+        toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.addToolBar(toolbar)
+
+        open_action = QAction("Agregar imágenes", self)
+        open_action.setShortcut(QKeySequence.Open)
+        open_action.triggered.connect(self.add_images_dialog)
+
+        export_action = QAction("Exportar PDF", self)
+        export_action.setShortcut(QKeySequence("Ctrl+E"))
+        export_action.triggered.connect(self.export_pdf)
+
+        print_action = QAction("Imprimir", self)
+        print_action.setShortcut(QKeySequence.Print)
+        print_action.triggered.connect(self.print_mosaic)
+
+        remove_action = QAction("Quitar selección", self)
+        remove_action.setShortcut(QKeySequence.Delete)
+        remove_action.triggered.connect(self.remove_selected_images)
+        self.addAction(remove_action)
+
+        toolbar.addAction(open_action)
+        toolbar.addSeparator()
+        toolbar.addAction(export_action)
+        toolbar.addAction(print_action)
+
+    def current_settings(self) -> MosaicSettings:
+        page_width, page_height = self._selected_page_dimensions()
+        if self.orientation_combo.currentText() == "Horizontal":
+            page_width, page_height = page_height, page_width
+
+        return MosaicSettings(
+            page_width_mm=page_width,
+            page_height_mm=page_height,
+            rows=self.rows_spin.value(),
+            columns=self.columns_spin.value(),
+            margin_mm=self.margin_spin.value(),
+            spacing_mm=self.spacing_spin.value(),
+            assignment_mode=self.assignment_combo.currentText(),
+            fit_mode=self.fit_combo.currentText(),
+            draw_borders=self.border_check.isChecked(),
+            border_width_mm=self.border_width_spin.value(),
+        )
+
+    def _selected_page_dimensions(self) -> Tuple[float, float]:
+        page_name = self.page_size_combo.currentText()
+        if page_name == "Personalizado":
+            return self.custom_width_spin.value(), self.custom_height_spin.value()
+        return PAGE_PRESETS.get(page_name, PAGE_PRESETS["A4"])
+
+    def image_paths(self) -> List[str]:
+        paths: List[str] = []
+        for index in range(self.image_list.count()):
+            item = self.image_list.item(index)
+            path = item.data(Qt.UserRole)
+            if path:
+                paths.append(str(path))
+        return paths
+
+    def current_page_index(self) -> int:
+        return int(self.preview.property("page_index") or 0)
+
+    def set_current_page_index(self, index: int) -> None:
+        page_count = self._page_count()
+        safe_index = min(max(0, index), page_count - 1)
+        self.preview.setProperty("page_index", safe_index)
+        self._update_page_controls()
+        self.preview.update()
+
+    def _page_count(self) -> int:
+        return self.renderer.page_count(len(self.image_paths()), self.current_settings())
+
+    def schedule_refresh(self, *args) -> None:
+        del args
+        self.preview_timer.start()
+
+    def refresh_preview(self) -> None:
+        self.set_current_page_index(self.current_page_index())
+        settings = self.current_settings()
+        pages = self._page_count()
+        images = self.image_list.count()
+        cells = settings.cells_per_page
+        self.statusBar().showMessage(
+            f"{images} imagen(es) · {settings.rows} × {settings.columns} = "
+            f"{cells} celda(s) por página · {pages} página(s)"
+        )
+
+    def _update_page_controls(self) -> None:
+        page_count = self._page_count()
+        current = min(self.current_page_index(), page_count - 1)
+        self.preview.setProperty("page_index", current)
+        self.page_label.setText(f"Página {current + 1} de {page_count}")
+        self.previous_page_button.setEnabled(current > 0)
+        self.next_page_button.setEnabled(current < page_count - 1)
+
+    def change_page(self, delta: int) -> None:
+        self.set_current_page_index(self.current_page_index() + delta)
+
+    def _update_custom_size_state(self) -> None:
+        enabled = self.page_size_combo.currentText() == "Personalizado"

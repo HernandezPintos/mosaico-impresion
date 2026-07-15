@@ -1,0 +1,172 @@
+            page_height = page_width / page_ratio
+
+        page_rect = QRectF(
+            (self.width() - page_width) / 2.0,
+            (self.height() - page_height) / 2.0,
+            page_width,
+            page_height,
+        )
+
+        shadow_rect = page_rect.translated(5.0, 6.0)
+        painter.fillRect(shadow_rect, QColor(145, 145, 145, 115))
+
+        self.main_window.renderer.render_page(
+            painter,
+            page_rect,
+            self.main_window.image_paths(),
+            settings,
+            self.main_window.current_page_index(),
+            show_placeholder=True,
+        )
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
+        self.resize(1180, 760)
+        self.setAcceptDrops(True)
+
+        self.settings_store = QSettings(APP_ORG, APP_NAME)
+        self.image_store = ImageStore()
+        self.renderer = MosaicRenderer(self.image_store)
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(40)
+        self.preview_timer.timeout.connect(self.refresh_preview)
+
+        self._build_ui()
+        self._build_actions()
+        self._load_settings()
+        self._update_custom_size_state()
+        self._update_page_controls()
+        self.refresh_preview()
+
+    def _build_ui(self) -> None:
+        central = QWidget(self)
+        self.setCentralWidget(central)
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(10, 10, 10, 10)
+
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        root_layout.addWidget(splitter, 1)
+
+        controls_panel = QWidget()
+        controls_layout = QVBoxLayout(controls_panel)
+        controls_layout.setContentsMargins(0, 0, 8, 0)
+        controls_panel.setMinimumWidth(430)
+        controls_panel.setMaximumWidth(560)
+
+        images_group = QGroupBox("Imágenes del mosaico")
+        images_layout = QVBoxLayout(images_group)
+
+        self.image_list = QListWidget()
+        self.image_list.setSelectionMode(QListWidget.ExtendedSelection)
+        self.image_list.setDragDropMode(QListWidget.InternalMove)
+        self.image_list.setDefaultDropAction(Qt.MoveAction)
+        self.image_list.setIconSize(QSize(54, 54))
+        self.image_list.model().rowsMoved.connect(self.schedule_refresh)
+        images_layout.addWidget(self.image_list, 1)
+
+        image_buttons = QGridLayout()
+        self.add_button = QPushButton("Agregar")
+        self.remove_button = QPushButton("Quitar")
+        self.clear_button = QPushButton("Vaciar")
+        self.up_button = QPushButton("Subir")
+        self.down_button = QPushButton("Bajar")
+        image_buttons.addWidget(self.add_button, 0, 0)
+        image_buttons.addWidget(self.remove_button, 0, 1)
+        image_buttons.addWidget(self.clear_button, 0, 2)
+        image_buttons.addWidget(self.up_button, 1, 0)
+        image_buttons.addWidget(self.down_button, 1, 1)
+        images_layout.addLayout(image_buttons)
+
+        self.add_button.clicked.connect(self.add_images_dialog)
+        self.remove_button.clicked.connect(self.remove_selected_images)
+        self.clear_button.clicked.connect(self.clear_images)
+        self.up_button.clicked.connect(lambda: self.move_selected(-1))
+        self.down_button.clicked.connect(lambda: self.move_selected(1))
+
+        controls_layout.addWidget(images_group, 2)
+
+        page_group = QGroupBox("Hoja")
+        page_form = QFormLayout(page_group)
+
+        self.page_size_combo = QComboBox()
+        self.page_size_combo.addItems(list(PAGE_PRESETS.keys()) + ["Personalizado"])
+        self.orientation_combo = QComboBox()
+        self.orientation_combo.addItems(["Vertical", "Horizontal"])
+
+        self.custom_width_spin = QDoubleSpinBox()
+        self.custom_width_spin.setRange(30.0, 2000.0)
+        self.custom_width_spin.setDecimals(1)
+        self.custom_width_spin.setSuffix(" mm")
+        self.custom_width_spin.setValue(210.0)
+
+        self.custom_height_spin = QDoubleSpinBox()
+        self.custom_height_spin.setRange(30.0, 2000.0)
+        self.custom_height_spin.setDecimals(1)
+        self.custom_height_spin.setSuffix(" mm")
+        self.custom_height_spin.setValue(297.0)
+
+        self.margin_spin = QDoubleSpinBox()
+        self.margin_spin.setRange(0.0, 80.0)
+        self.margin_spin.setDecimals(1)
+        self.margin_spin.setSuffix(" mm")
+        self.margin_spin.setValue(8.0)
+
+        page_form.addRow("Tamaño:", self.page_size_combo)
+        page_form.addRow("Orientación:", self.orientation_combo)
+        page_form.addRow("Ancho personalizado:", self.custom_width_spin)
+        page_form.addRow("Alto personalizado:", self.custom_height_spin)
+        page_form.addRow("Margen:", self.margin_spin)
+        controls_layout.addWidget(page_group)
+
+        mosaic_group = QGroupBox("Mosaico")
+        mosaic_form = QFormLayout(mosaic_group)
+
+        self.rows_spin = QSpinBox()
+        self.rows_spin.setRange(1, 20)
+        self.rows_spin.setValue(3)
+
+        self.columns_spin = QSpinBox()
+        self.columns_spin.setRange(1, 20)
+        self.columns_spin.setValue(3)
+
+        self.spacing_spin = QDoubleSpinBox()
+        self.spacing_spin.setRange(0.0, 50.0)
+        self.spacing_spin.setDecimals(1)
+        self.spacing_spin.setSuffix(" mm")
+        self.spacing_spin.setValue(2.0)
+
+        self.assignment_combo = QComboBox()
+        self.assignment_combo.addItems([MODE_REPEAT, MODE_CYCLE, MODE_PAGES])
+
+        self.fit_combo = QComboBox()
+        self.fit_combo.addItems([FIT_CONTAIN, FIT_COVER, FIT_STRETCH])
+
+        self.border_check = QCheckBox("Dibujar bordes / líneas de corte")
+        self.border_check.setChecked(True)
+
+        self.border_width_spin = QDoubleSpinBox()
+        self.border_width_spin.setRange(0.1, 3.0)
+        self.border_width_spin.setDecimals(1)
+        self.border_width_spin.setSingleStep(0.1)
+        self.border_width_spin.setSuffix(" mm")
+        self.border_width_spin.setValue(0.2)
+
+        mosaic_form.addRow("Filas:", self.rows_spin)
+        mosaic_form.addRow("Columnas:", self.columns_spin)
+        mosaic_form.addRow("Separación:", self.spacing_spin)
+        mosaic_form.addRow("Asignación:", self.assignment_combo)
+        mosaic_form.addRow("Ajuste de imagen:", self.fit_combo)
+        mosaic_form.addRow(self.border_check)
+        mosaic_form.addRow("Grosor de borde:", self.border_width_spin)
+        controls_layout.addWidget(mosaic_group)
+
+        controls_layout.addStretch(1)
+        splitter.addWidget(controls_panel)
+
+        preview_panel = QWidget()
+        preview_layout = QVBoxLayout(preview_panel)

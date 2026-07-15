@@ -1,0 +1,168 @@
+            QMessageBox.information(
+                self,
+                "PDF generado",
+                f"El mosaico se guardó correctamente en:\n{filename}",
+            )
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Error al exportar",
+                f"No se pudo generar el PDF.\n\nDetalle: {exc}",
+            )
+
+    def print_mosaic(self) -> None:
+        if not self._validate_before_output():
+            return
+
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setFullPage(True)
+        printer.setPageLayout(self._page_layout())
+        printer.setDocName(APP_NAME)
+
+        dialog = QPrintDialog(printer, self)
+        dialog.setWindowTitle("Imprimir mosaico")
+        if dialog.exec_() != QDialog.Accepted:
+            return
+
+        # La hoja elegida en la aplicación es parte del diseño. Se vuelve a aplicar
+        # después del diálogo para evitar que el controlador cambie la proporción.
+        printer.setFullPage(True)
+        printer.setPageLayout(self._page_layout())
+
+        painter = QPainter()
+        if not painter.begin(printer):
+            QMessageBox.critical(
+                self,
+                "Error de impresión",
+                "No se pudo iniciar el trabajo de impresión.",
+            )
+            return
+
+        try:
+            self._render_all_pages(painter, printer)
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Error de impresión",
+                f"La impresión no pudo completarse.\n\nDetalle: {exc}",
+            )
+        finally:
+            painter.end()
+
+    def _render_all_pages(self, painter: QPainter, device) -> None:
+        settings = self.current_settings()
+        paths = self.image_paths()
+        page_count = self.renderer.page_count(len(paths), settings)
+
+        for page_index in range(page_count):
+            if page_index > 0:
+                if not device.newPage():
+                    raise RuntimeError("No se pudo crear una nueva página")
+
+            page_rect = QRectF(
+                0.0,
+                0.0,
+                float(device.width()),
+                float(device.height()),
+            )
+            self.renderer.render_page(
+                painter,
+                page_rect,
+                paths,
+                settings,
+                page_index,
+                show_placeholder=False,
+            )
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        if event.mimeData().hasUrls():
+            local_files = [url.toLocalFile() for url in event.mimeData().urls()]
+            if any(path and os.path.isfile(path) for path in local_files):
+                event.acceptProposedAction()
+                return
+        event.ignore()
+
+    def dropEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        paths = [url.toLocalFile() for url in event.mimeData().urls()]
+        self.add_image_paths([path for path in paths if path])
+        event.acceptProposedAction()
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        self._save_settings()
+        event.accept()
+
+    def _load_settings(self) -> None:
+        geometry = self.settings_store.value("geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+
+        self._set_combo_text(
+            self.page_size_combo,
+            str(self.settings_store.value("page_size", "A4")),
+        )
+        self._set_combo_text(
+            self.orientation_combo,
+            str(self.settings_store.value("orientation", "Vertical")),
+        )
+        self.custom_width_spin.setValue(
+            float(self.settings_store.value("custom_width", 210.0))
+        )
+        self.custom_height_spin.setValue(
+            float(self.settings_store.value("custom_height", 297.0))
+        )
+        self.margin_spin.setValue(float(self.settings_store.value("margin", 8.0)))
+        self.rows_spin.setValue(int(self.settings_store.value("rows", 3)))
+        self.columns_spin.setValue(int(self.settings_store.value("columns", 3)))
+        self.spacing_spin.setValue(float(self.settings_store.value("spacing", 2.0)))
+        self._set_combo_text(
+            self.assignment_combo,
+            str(self.settings_store.value("assignment", MODE_REPEAT)),
+        )
+        self._set_combo_text(
+            self.fit_combo,
+            str(self.settings_store.value("fit", FIT_CONTAIN)),
+        )
+        border_value = self.settings_store.value("borders", True)
+        self.border_check.setChecked(str(border_value).lower() not in {"false", "0"})
+        self.border_width_spin.setValue(
+            float(self.settings_store.value("border_width", 0.2))
+        )
+
+    def _save_settings(self) -> None:
+        self.settings_store.setValue("geometry", self.saveGeometry())
+        self.settings_store.setValue("page_size", self.page_size_combo.currentText())
+        self.settings_store.setValue("orientation", self.orientation_combo.currentText())
+        self.settings_store.setValue("custom_width", self.custom_width_spin.value())
+        self.settings_store.setValue("custom_height", self.custom_height_spin.value())
+        self.settings_store.setValue("margin", self.margin_spin.value())
+        self.settings_store.setValue("rows", self.rows_spin.value())
+        self.settings_store.setValue("columns", self.columns_spin.value())
+        self.settings_store.setValue("spacing", self.spacing_spin.value())
+        self.settings_store.setValue("assignment", self.assignment_combo.currentText())
+        self.settings_store.setValue("fit", self.fit_combo.currentText())
+        self.settings_store.setValue("borders", self.border_check.isChecked())
+        self.settings_store.setValue("border_width", self.border_width_spin.value())
+
+    @staticmethod
+    def _set_combo_text(combo: QComboBox, text: str) -> None:
+        index = combo.findText(text)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
+
+def main() -> int:
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
+    app.setOrganizationName(APP_ORG)
+
+    window = MainWindow()
+    window.show()
+    return app.exec_()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,172 @@
+        self.custom_width_spin.setEnabled(enabled)
+        self.custom_height_spin.setEnabled(enabled)
+
+    def add_images_dialog(self) -> None:
+        last_folder = self.settings_store.value("last_folder", str(Path.home()))
+        paths, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Seleccionar imágenes",
+            str(last_folder),
+            IMAGE_FILTER,
+        )
+        if paths:
+            self.settings_store.setValue("last_folder", str(Path(paths[0]).parent))
+            self.add_image_paths(paths)
+
+    def add_image_paths(self, paths: List[str]) -> None:
+        supported_paths: List[str] = []
+        existing = set(self.image_paths())
+
+        for raw_path in paths:
+            path = os.path.abspath(raw_path)
+            if not os.path.isfile(path) or path in existing:
+                continue
+            reader = QImageReader(path)
+            if not reader.canRead():
+                continue
+            supported_paths.append(path)
+            existing.add(path)
+
+        for path in supported_paths:
+            item = QListWidgetItem(Path(path).name)
+            item.setData(Qt.UserRole, path)
+            item.setToolTip(path)
+
+            try:
+                image = self.image_store.get(path)
+                thumb = QPixmap.fromImage(image).scaled(
+                    54,
+                    54,
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+                item.setIcon(QIcon(thumb))
+            except Exception:
+                pass
+
+            self.image_list.addItem(item)
+
+        if supported_paths:
+            self.set_current_page_index(0)
+            self.refresh_preview()
+
+    def remove_selected_images(self) -> None:
+        selected = sorted(
+            [self.image_list.row(item) for item in self.image_list.selectedItems()],
+            reverse=True,
+        )
+        for row in selected:
+            self.image_list.takeItem(row)
+        if selected:
+            self.refresh_preview()
+
+    def clear_images(self) -> None:
+        if self.image_list.count() == 0:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Vaciar lista",
+            "¿Querés quitar todas las imágenes de la lista?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer == QMessageBox.Yes:
+            self.image_list.clear()
+            self.image_store.clear()
+            self.set_current_page_index(0)
+            self.refresh_preview()
+
+    def move_selected(self, direction: int) -> None:
+        selected_rows = sorted(self.image_list.row(item) for item in self.image_list.selectedItems())
+        if not selected_rows:
+            return
+
+        if direction < 0:
+            for row in selected_rows:
+                if row <= 0:
+                    continue
+                item = self.image_list.takeItem(row)
+                self.image_list.insertItem(row - 1, item)
+                item.setSelected(True)
+        else:
+            for row in reversed(selected_rows):
+                if row >= self.image_list.count() - 1:
+                    continue
+                item = self.image_list.takeItem(row)
+                self.image_list.insertItem(row + 1, item)
+                item.setSelected(True)
+
+        self.refresh_preview()
+
+    def _validate_before_output(self) -> bool:
+        if self.image_list.count() == 0:
+            QMessageBox.warning(
+                self,
+                "Sin imágenes",
+                "Primero agregá al menos una imagen al mosaico.",
+            )
+            return False
+
+        settings = self.current_settings()
+        usable_width = settings.page_width_mm - 2.0 * settings.margin_mm
+        usable_height = settings.page_height_mm - 2.0 * settings.margin_mm
+        usable_width -= max(0, settings.columns - 1) * settings.spacing_mm
+        usable_height -= max(0, settings.rows - 1) * settings.spacing_mm
+
+        if usable_width <= 0 or usable_height <= 0:
+            QMessageBox.warning(
+                self,
+                "Distribución inválida",
+                "El margen o la separación dejan la hoja sin espacio útil. "
+                "Reducí esos valores.",
+            )
+            return False
+        return True
+
+    def _page_layout(self) -> QPageLayout:
+        settings = self.current_settings()
+        size = QPageSize(
+            QSizeF(settings.page_width_mm, settings.page_height_mm),
+            QPageSize.Millimeter,
+            "Mosaico personalizado",
+            QPageSize.ExactMatch,
+        )
+        return QPageLayout(
+            size,
+            QPageLayout.Portrait,
+            QMarginsF(0.0, 0.0, 0.0, 0.0),
+            QPageLayout.Millimeter,
+        )
+
+    def export_pdf(self) -> None:
+        if not self._validate_before_output():
+            return
+
+        default_name = str(Path.home() / "mosaico.pdf")
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar mosaico a PDF",
+            default_name,
+            "Documento PDF (*.pdf)",
+        )
+        if not filename:
+            return
+        if not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+
+        try:
+            writer = QPdfWriter(filename)
+            writer.setResolution(300)
+            writer.setTitle(APP_NAME)
+            writer.setCreator(f"{APP_NAME} {APP_VERSION}")
+            writer.setPageLayout(self._page_layout())
+
+            painter = QPainter()
+            if not painter.begin(writer):
+                raise RuntimeError("No se pudo iniciar la escritura del PDF")
+
+            try:
+                self._render_all_pages(painter, writer)
+            finally:
+                painter.end()
+

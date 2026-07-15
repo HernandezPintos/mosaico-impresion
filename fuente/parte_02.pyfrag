@@ -1,0 +1,172 @@
+        return index if index < image_count else None
+
+    def render_page(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        image_paths: List[str],
+        settings: MosaicSettings,
+        page_index: int,
+        show_placeholder: bool = False,
+    ) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        painter.fillRect(page_rect, Qt.white)
+
+        scale_x = page_rect.width() / settings.page_width_mm
+        scale_y = page_rect.height() / settings.page_height_mm
+
+        margin_x = settings.margin_mm * scale_x
+        margin_y = settings.margin_mm * scale_y
+        spacing_x = settings.spacing_mm * scale_x
+        spacing_y = settings.spacing_mm * scale_y
+
+        content_rect = page_rect.adjusted(margin_x, margin_y, -margin_x, -margin_y)
+        total_spacing_x = max(0, settings.columns - 1) * spacing_x
+        total_spacing_y = max(0, settings.rows - 1) * spacing_y
+
+        cell_width = (content_rect.width() - total_spacing_x) / settings.columns
+        cell_height = (content_rect.height() - total_spacing_y) / settings.rows
+
+        if cell_width <= 0 or cell_height <= 0:
+            painter.restore()
+            return
+
+        image_count = len(image_paths)
+        cell_number = 0
+
+        for row in range(settings.rows):
+            for column in range(settings.columns):
+                left = content_rect.left() + column * (cell_width + spacing_x)
+                top = content_rect.top() + row * (cell_height + spacing_y)
+                cell_rect = QRectF(left, top, cell_width, cell_height)
+
+                image_index = self.image_index_for_cell(
+                    image_count,
+                    settings,
+                    page_index,
+                    cell_number,
+                )
+
+                if image_index is not None:
+                    path = image_paths[image_index]
+                    try:
+                        image = self.image_store.get(path)
+                        self._draw_image(painter, cell_rect, image, settings.fit_mode)
+                    except Exception:
+                        self._draw_broken_image(painter, cell_rect)
+                elif show_placeholder and image_count == 0:
+                    self._draw_empty_cell(painter, cell_rect)
+
+                if settings.draw_borders:
+                    pen_width = max(
+                        0.4,
+                        settings.border_width_mm * (scale_x + scale_y) / 2.0,
+                    )
+                    painter.setPen(QPen(QColor(95, 95, 95), pen_width))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawRect(cell_rect)
+
+                cell_number += 1
+
+        painter.restore()
+
+    @staticmethod
+    def _draw_image(
+        painter: QPainter,
+        target: QRectF,
+        image: QImage,
+        fit_mode: str,
+    ) -> None:
+        if image.isNull() or target.isEmpty():
+            return
+
+        if fit_mode == FIT_STRETCH:
+            painter.drawImage(target, image)
+            return
+
+        image_ratio = image.width() / image.height()
+        target_ratio = target.width() / target.height()
+
+        if fit_mode == FIT_CONTAIN:
+            if image_ratio > target_ratio:
+                width = target.width()
+                height = width / image_ratio
+            else:
+                height = target.height()
+                width = height * image_ratio
+
+            draw_rect = QRectF(
+                target.center().x() - width / 2.0,
+                target.center().y() - height / 2.0,
+                width,
+                height,
+            )
+            painter.drawImage(draw_rect, image)
+            return
+
+        # FIT_COVER
+        source_width = float(image.width())
+        source_height = float(image.height())
+
+        if image_ratio > target_ratio:
+            crop_width = source_height * target_ratio
+            crop_left = (source_width - crop_width) / 2.0
+            source_rect = QRectF(crop_left, 0.0, crop_width, source_height)
+        else:
+            crop_height = source_width / target_ratio
+            crop_top = (source_height - crop_height) / 2.0
+            source_rect = QRectF(0.0, crop_top, source_width, crop_height)
+
+        painter.drawImage(target, image, source_rect)
+
+    @staticmethod
+    def _draw_empty_cell(painter: QPainter, rect: QRectF) -> None:
+        painter.save()
+        painter.fillRect(rect, QColor(245, 245, 245))
+        painter.setPen(QPen(QColor(175, 175, 175), 1.0, Qt.DashLine))
+        painter.drawRect(rect)
+        painter.setPen(QColor(115, 115, 115))
+        painter.drawText(rect, Qt.AlignCenter | Qt.TextWordWrap, "Agregá una o más imágenes")
+        painter.restore()
+
+    @staticmethod
+    def _draw_broken_image(painter: QPainter, rect: QRectF) -> None:
+        painter.save()
+        painter.fillRect(rect, QColor(255, 238, 238))
+        painter.setPen(QPen(QColor(170, 45, 45), 1.0))
+        painter.drawRect(rect)
+        painter.drawLine(rect.topLeft(), rect.bottomRight())
+        painter.drawLine(rect.topRight(), rect.bottomLeft())
+        painter.restore()
+
+
+class PreviewWidget(QWidget):
+    def __init__(self, main_window: "MainWindow") -> None:
+        super().__init__()
+        self.main_window = main_window
+        self.setMinimumSize(420, 480)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setAutoFillBackground(True)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.fillRect(self.rect(), QColor(225, 225, 225))
+
+        settings = self.main_window.current_settings()
+        if settings.page_width_mm <= 0 or settings.page_height_mm <= 0:
+            return
+
+        padding = 24.0
+        available_width = max(10.0, self.width() - 2.0 * padding)
+        available_height = max(10.0, self.height() - 2.0 * padding)
+        page_ratio = settings.page_width_mm / settings.page_height_mm
+
+        if available_width / available_height > page_ratio:
+            page_height = available_height
+            page_width = page_height * page_ratio
+        else:
+            page_width = available_width
